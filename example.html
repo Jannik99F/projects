@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Weighted Dice Simulator - WASM Demo</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #fff;
+        }
+        .container {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.37);
+        }
+        h1 {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .section {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 10px;
+        }
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 5px;
+            transition: transform 0.2s;
+        }
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+        input, select {
+            padding: 10px;
+            margin: 5px;
+            border-radius: 5px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+        }
+        input::placeholder {
+            color: rgba(255, 255, 255, 0.6);
+        }
+        .result {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 15px;
+            margin: 10px 0;
+            border-radius: 8px;
+            font-size: 18px;
+            min-height: 30px;
+        }
+        .stats {
+            white-space: pre-wrap;
+            font-family: 'Courier New', monospace;
+        }
+        label {
+            display: block;
+            margin: 10px 0 5px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎲 Weighted Dice Simulator</h1>
+
+        <div class="section">
+            <h2>Coin Flip</h2>
+            <label>Heads Weight: <input type="number" id="headsWeight" value="1.0" step="0.1" min="0"></label>
+            <label>Tails Weight: <input type="number" id="tailsWeight" value="1.0" step="0.1" min="0"></label>
+            <br>
+            <button onclick="flipCoin()">Flip Coin</button>
+            <button onclick="flipCoins()">Flip 100 Times</button>
+            <div class="result" id="coinResult">Click to flip!</div>
+        </div>
+
+        <div class="section">
+            <h2>Dice Roll</h2>
+            <label>Number of Sides: <input type="number" id="diceSides" value="6" min="2" max="100"></label>
+            <label>
+                Weights (comma-separated, leave empty for fair dice):
+                <input type="text" id="diceWeights" placeholder="e.g., 1,1,1,1,1,10">
+            </label>
+            <br>
+            <button onclick="rollDice()">Roll Dice</button>
+            <button onclick="rollMultiple()">Roll 100 Times</button>
+            <div class="result" id="diceResult">Click to roll!</div>
+        </div>
+
+        <div class="section">
+            <h2>Statistics</h2>
+            <button onclick="calculateStats()">Calculate Stats for Last 100 Dice Rolls</button>
+            <div class="result stats" id="statsResult">Statistics will appear here...</div>
+        </div>
+    </div>
+
+    <script type="module">
+        import init, { WasmCoin, WasmDice, WasmStats } from './pkg/weighted_dice_simulator.js';
+
+        // Initialize WASM module
+        await init();
+
+        let results = [];
+
+        window.flipCoin = function() {
+            const headsWeight = parseFloat(document.getElementById('headsWeight').value);
+            const tailsWeight = parseFloat(document.getElementById('tailsWeight').value);
+
+            const coin = WasmCoin.withWeights(headsWeight, tailsWeight);
+            const result = coin.flipString();
+
+            document.getElementById('coinResult').textContent = `Result: ${result}`;
+        };
+
+        window.flipCoins = function() {
+            const headsWeight = parseFloat(document.getElementById('headsWeight').value);
+            const tailsWeight = parseFloat(document.getElementById('tailsWeight').value);
+
+            const coin = WasmCoin.withWeights(headsWeight, tailsWeight);
+            let heads = 0, tails = 0;
+
+            for (let i = 0; i < 100; i++) {
+                const result = coin.flip();
+                if (result === 1) heads++;
+                else tails++;
+            }
+
+            document.getElementById('coinResult').innerHTML =
+                `100 Flips:<br>Heads: ${heads} (${heads}%)<br>Tails: ${tails} (${tails}%)`;
+        };
+
+        window.rollDice = function() {
+            const sides = parseInt(document.getElementById('diceSides').value);
+            const weightsStr = document.getElementById('diceWeights').value.trim();
+
+            let dice;
+            if (weightsStr) {
+                const weights = weightsStr.split(',').map(w => parseFloat(w.trim()));
+                if (weights.length !== sides) {
+                    document.getElementById('diceResult').textContent =
+                        `Error: Number of weights (${weights.length}) must match number of sides (${sides})`;
+                    return;
+                }
+                dice = WasmDice.withWeights(sides, weights);
+            } else {
+                dice = new WasmDice(sides);
+            }
+
+            const result = dice.roll();
+            results.push(result);
+
+            document.getElementById('diceResult').textContent = `Rolled: ${result}`;
+        };
+
+        window.rollMultiple = function() {
+            const sides = parseInt(document.getElementById('diceSides').value);
+            const weightsStr = document.getElementById('diceWeights').value.trim();
+
+            let dice;
+            if (weightsStr) {
+                const weights = weightsStr.split(',').map(w => parseFloat(w.trim()));
+                if (weights.length !== sides) {
+                    document.getElementById('diceResult').textContent =
+                        `Error: Number of weights (${weights.length}) must match number of sides (${sides})`;
+                    return;
+                }
+                dice = WasmDice.withWeights(sides, weights);
+            } else {
+                dice = new WasmDice(sides);
+            }
+
+            const rolls = dice.rollMultiple(100);
+            results.push(...rolls);
+
+            // Count occurrences
+            const counts = {};
+            for (const roll of rolls) {
+                counts[roll] = (counts[roll] || 0) + 1;
+            }
+
+            let distribution = '100 Rolls Distribution:<br>';
+            for (let i = 1; i <= sides; i++) {
+                const count = counts[i] || 0;
+                distribution += `${i}: ${'█'.repeat(Math.floor(count / 2))} ${count}<br>`;
+            }
+
+            document.getElementById('diceResult').innerHTML = distribution;
+        };
+
+        window.calculateStats = function() {
+            if (results.length === 0) {
+                document.getElementById('statsResult').textContent = 'No dice rolls yet!';
+                return;
+            }
+
+            // Use last 100 results or all if less
+            const lastResults = results.slice(-100);
+            const stats = WasmStats.fromResults(lastResults);
+
+            if (stats) {
+                document.getElementById('statsResult').textContent = stats.toString();
+            } else {
+                document.getElementById('statsResult').textContent = 'Error calculating statistics';
+            }
+        };
+    </script>
+</body>
+</html>
